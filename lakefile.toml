@@ -1,0 +1,16 @@
+name = "GasketNondegeneracy"
+version = "0.1.0"
+defaultTargets = ["GasketNondegeneracy"]
+
+[leanOptions]
+autoImplicit = false
+warningAsError = true
+
+[[lean_lib]]
+name = "GasketNondegeneracy"
+roots = ["GasketNondegeneracy", "Statement", "Certificate"]
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.32.0"
