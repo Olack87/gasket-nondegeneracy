@@ -14,6 +14,10 @@ theorem gasket_certificate : GasketConjecture :=
 #print axioms gasket_certificate
 
 #print axioms gasket_certificate
+/-- info: 'Gasket.cell_mean_v29' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Gasket.cell_mean_v29
+
 #print axioms Gasket.extension_bijective
 #print axioms Gasket.eigenvalue_pos
 #print axioms Gasket.determinant_pos

@@ -20,7 +20,7 @@ import Mathlib.Topology.Order.IntermediateValue
 /-!
 # Canonical Sierpiński gaskets of arbitrary dimension and level
 
-Checked with Lean 4.32.0 and Mathlib v4.32.0. No project imports are required.
+The cell comparison uses the maximizing groups argument of v29.
 
 * `neighbor_sum_nondegeneracy` states the result directly with no custom
   definitions in the hypotheses or conclusion. Start there to audit the model.
@@ -36,10 +36,9 @@ The results concern the canonical finite graph definition. Vectors are functions
 on a finite index type. A function on a mass slice is represented by any extension
 to all natural vectors. Neither its hypotheses nor the conclusion constrain the
 values on other slices. The proof uses a geometric upper bound for the Green sums
-and a left eigenvector calculation equivalent to column diagonal dominance.
+and the farthest pair of entries of a left eigenvector.
 
-To recheck with any Lake project pinned to this Lean and Mathlib version, run
-`lake env lean GasketNondegeneracy.lean` with the appropriate relative file path.
+Run `lake build` from the repository root to check the proof and certificate.
 -/
 
 set_option autoImplicit false
@@ -178,7 +177,7 @@ lemma move_cross (hx : z q < z p) (h : move z a b p < move z a b q) :
   simp [move,flip,ha,Equiv.swap_apply_def,h₁,h₂]
 end
 
-/-! ## Averaging preserves the two comparison inequalities -/
+/-! ## Scalar comparison for the potential -/
 section
 variable {I : Type} [Fintype I] [DecidableEq I] [Nonempty I]
 variable {p q i a b : I} {x z : V I} {k : ℕ} {f g : Fn I}
@@ -208,7 +207,6 @@ def OddPair (p q : I) (f : Fn I) : Prop := ∀ z, f (flip p q z) = -f z
 structure Cone (p q : I) (f : Fn I) : Prop where
   odd : OddPair p q f
   scalar : ∀ z, z q ≤ z p → 0 ≤ f z
-  cell : ∀ x, x q ≤ x p → ∀ i, i ≠ p → D f x i ≤ 0
 
 lemma OddPair.zero (hf : OddPair p q f) (h : z p = z q) : f z = 0 := by
   have e := hf z
@@ -256,18 +254,12 @@ lemma Cone.step_scalar (hpq : p ≠ q) (hf : Cone p q f) (z : V I)
   rw [avg_neg] at h
   exact neg_nonpos.mp h
 
+lemma Cone.step (hpq : p ≠ q) (hf : Cone p q f) : Cone p q (walk f) :=
+  ⟨hf.odd.step, hf.step_scalar hpq⟩
+
 lemma sum_D (f : Fn I) (x : V I) : ∑ i, D f x i = 0 := by
   simp only [D, avg, sum_sub_distrib, sum_const, card_univ, nsmul_eq_mul]
   rw [mul_div_cancel₀ _ (cardPos (I := I)).ne', sub_self]
-lemma Cone.peak (hf : Cone p q f) (hx : x q ≤ x p) : 0 ≤ D f x p := by
-  have h : ∑ i ∈ univ.erase p, D f x i ≤ 0 :=
-    sum_nonpos fun i hi => hf.cell x hx _ (mem_erase.mp hi).1
-  rw [sum_erase_eq_sub (mem_univ p),sum_D] at h
-  linarith
-lemma D_avg (F : I → Fn I) (x : V I) (i : I) :
-    D (fun z => avg (fun b => F b z)) x i = avg (fun b => D (F b) x i) := by
-  simp only [D,avg_sub]
-  rw [avg_comm (fun j b => F b (inc x j))]
 
 def stepFrom (f : Fn I) (a : I) : Fn I := fun z => avg fun b => f (move z a b)
 lemma empty_step (ha : x a = 0) (f : Fn I) (j : I) :
@@ -280,51 +272,10 @@ lemma empty_step (ha : x a = 0) (f : Fn I) (j : I) :
     simp [stepFrom,e,D]
   · have h : inc x j a = 0 := by simp [inc,ha,Ne.symm hj]
     simp only [stepFrom,move_empty h,avg_const,if_neg hj,sub_zero]
-lemma empty_D (ha : x a = 0) (f : Fn I) (i : I) :
-    D (stepFrom f a) x i =
-    (D f x i - if i = a then D f x a else 0) + D f x a / Fintype.card I := by
-  unfold D
-  simp only [empty_step ha,avg_sub]
-  rw [show (avg fun j => if j = a then D f x a else 0) = D f x a / Fintype.card I by simp [avg]]
-  unfold D; ring
 
-lemma Cone.step (hpq : p ≠ q) (hf : Cone p q f) : Cone p q (walk f) := by
-  refine ⟨hf.odd.step, hf.step_scalar hpq, ?_⟩
-  intro x hx i hi
-  rcases hx.eq_or_lt with he|hl
-  · unfold D
-    rw [hf.odd.step.mean_zero he.symm,sub_zero]
-    have h : inc x i p ≤ inc x i q := by simp [inc,Ne.symm hi, he]
-    have hh := hf.step_scalar hpq (flip p q (inc x i)) (by simpa [flip] using h)
-    rw [hf.odd.step _] at hh
-    exact neg_nonneg.mp hh
-  change D (fun z => avg fun a => stepFrom f a z) x i ≤ 0
-  rw [D_avg (stepFrom f)]
-  apply avg_nonpos
-  intro a
-  by_cases ha : x a = 0
-  · have hap : a ≠ p := by rintro rfl; omega
-    rw [empty_D ha]
-    have h := hf.cell x hl.le a hap
-    apply add_nonpos _ (div_nonpos_of_nonpos_of_nonneg h cardPos.le)
-    split
-    · subst i; exact sub_nonpos.mpr le_rfl
-    · simpa using hf.cell x hl.le i hi
-  · have hc : D f (flip p q x) i + D f x i ≤ 0 := by
-      rw [hf.odd.D_flip]
-      by_cases h : i = q
-      · subst i; rw [Equiv.swap_apply_right]
-        exact add_nonpos (neg_nonpos.mpr (hf.peak hl.le)) (hf.cell x hl.le _ hi)
-      · simp [Equiv.swap_apply_def,hi,h]
-    have E (j : I) : stepFrom f a (inc x j) = avg (fun b => f (inc (move x a b) j)) := by
-      simp only [stepFrom,move_inc ha]
-    unfold D
-    simp only [E]
-    rw [avg_comm (fun j b => f (inc (move x a b) j)), ← avg_sub]
-    exact cross_avg hpq hl (fun y => D f y i) (fun y hy => hf.cell y hy i hi) hc a
 end
 
-/-! ## Heat iterates and the first strict comparison -/
+/-! ## Construction of the potential only -/
 section
 variable {I : Type} [Fintype I] [DecidableEq I] [Nonempty I]
 variable {p q i a b : I} {x z : V I} {k : ℕ} {f g : Fn I}
@@ -347,105 +298,16 @@ lemma src_cone (_hpq : p ≠ q) : Cone p q (src p q) := by
     unfold src; have := le_mass z p
     split_ifs <;> norm_num
     omega
-  · intro x hx i hi
-    have e (j : I) : inc x j p = mass (inc x j) ↔ j = p ∧ x p = mass x := by
-      have := le_mass x p
-      rw [mass_inc]; unfold inc
-      by_cases hj : j = p
-      · simp [hj]
-      · simp [hj,Ne.symm hj]; omega
-    have d (j : I) : inc x j q = mass (inc x j) ↔ j = q ∧ x q = mass x := by
-      have := le_mass x q
-      rw [mass_inc]; unfold inc
-      by_cases hj : j = q
-      · simp [hj]
-      · simp [hj,Ne.symm hj]; omega
-    by_cases h : x q = mass x
-    · have h' : x p = mass x := le_antisymm (le_mass x p) (h.symm.le.trans hx)
-      simp only [D,src,e,d,h,h',and_true]
-      simp [avg,hi,sum_sub_distrib]
-      split <;> norm_num
-    · have hn (j : I) : 0 ≤ src p q (inc x j) := by
-        simp only [src,e,d,h,and_false,if_false,sub_zero]
-        split <;> norm_num
-      unfold D
-      apply sub_nonpos.mpr
-      exact le_trans (by simp only [src,e,d]; simp [hi,h]) (avg_nonneg hn)
 
 lemma heat_cone (hpq : p ≠ q) (t : ℕ) : Cone p q (heat p q t) := by
   induction t with
   | zero => exact src_cone hpq
   | succ t ih => exact ih.step hpq
 
-lemma move_le (z : V I) (a b j : I) : move z a b j ≤ z j + 1 := by
-  unfold move; split_ifs <;> omega
+
 lemma move_to (ha : z a ≠ 0) (hap : a ≠ p) : move z a p p = z p + 1 := by
   simp [move, ha,hap.symm]
 
-lemma heat_zero (t : ℕ) (hp : z p + t < mass z) (hq : z q + t < mass z) :
-    heat p q t z = 0 := by
-  induction t generalizing z with
-  | zero => simp [heat,src,show z p ≠ mass z by omega,show z q ≠ mass z by omega]
-  | succ t ih =>
-    have h (a b : I) : heat p q t (move z a b) = 0 :=
-      ih (by rw [mass_move]; have := move_le z a b p; omega)
-         (by rw [mass_move]; have := move_le z a b q; omega)
-    simp only [heat,walk,h,avg_const]
-
-lemma avg_pos {u : I → ℝ} (h : ∀ i, 0 ≤ u i) (a : I) (ha : 0 < u a) : 0 < avg u :=
-  (avg_const (I := I) 0).symm.trans_lt (avg_lt h a ha)
-
-lemma heat_front (hpq : p ≠ q) (t : ℕ) (hp : z p + t = mass z) (hq : z q < z p) :
-    0 < heat p q t z := by
-  induction t generalizing z with
-  | zero =>
-    simp [heat,src,show z p = mass z by omega,show z q ≠ mass z by omega]
-  | succ t ih =>
-    obtain ⟨a,hap,ha⟩ := exists_src (show z p < mass z by omega)
-    have h (u v : I) : 0 ≤ heat p q t (move z u v) := by
-      by_cases he : move z u v q ≤ move z u v p
-      · exact (heat_cone hpq t).scalar _ he
-      · have hb := move_le z u v q
-        exact (heat_zero t (by rw [mass_move]; omega) (by rw [mass_move]; omega)).symm.le
-    rw [heat,walk]
-    apply avg_pos (fun u => avg_nonneg (h u)) a
-    apply avg_pos (h a) p
-    exact ih (by rw [mass_move,move_to ha hap]; omega)
-      (by rw [move_to ha hap]; have := move_le z a p q; omega)
-
-/-- The first time a corner can be reached from this cell, centering
-gives a strict sign for q and, in the strict chamber, every i ≠ p. -/
-lemma heat_strict (hpq : p ≠ q) (hx : x q ≤ x p) (hi : i ≠ p)
-    (hs : i = q ∨ x q < x p) :
-    D (heat p q (mass x - x p)) x i < 0 := by
-  let t := mass x - x p
-  have ht : x p + t = mass x := Nat.add_sub_of_le (le_mass x p)
-  have hp : 0 < heat p q t (inc x p) := by
-    apply heat_front hpq
-    · simp [inc]; omega
-    · simp [inc,hpq.symm]; omega
-  change D (heat p q t) x i < 0
-  rcases hx.eq_or_lt with he|hl
-  · have h : i = q := hs.resolve_right (by omega)
-    subst i
-    have hodd := (heat_cone hpq t).odd
-    have H := hodd (inc x p)
-    rw [flip_inc,flip_eq he.symm,Equiv.swap_apply_left] at H
-    unfold D
-    rw [hodd.mean_zero he.symm,H]
-    linarith
-  · have H (j : I) (hj : j ≠ p) : heat p q t (inc x j) = 0 := by
-      apply heat_zero
-      · rw [mass_inc]; simp [inc,hj.symm]; omega
-      · rw [mass_inc]; unfold inc; split <;> omega
-    unfold D
-    rw [H _ hi]
-    apply sub_neg.mpr
-    apply avg_pos _ p hp
-    intro j
-    by_cases hj : j = p
-    · subst j; exact hp.le
-    · exact (H j hj).symm.le
 
 lemma accum_succ (p q : I) (t : ℕ) (z : V I) :
     accum p q (t+1) z = accum p q t z + heat p q t z := sum_range_succ _ _
@@ -469,22 +331,6 @@ lemma accum_mono (hpq : p ≠ q) (hz : z q ≤ z p) : Monotone (fun t => accum p
   intro t
   rw [accum_succ]
   exact le_add_of_nonneg_right ((heat_cone hpq t).scalar z hz)
-
-lemma D_succ (p q : I) (t : ℕ) (x : V I) (i : I) :
-    D (accum p q (t+1)) x i = D (accum p q t) x i + D (heat p q t) x i := by
-  simp only [D,accum_succ,avg_add]; ring
-lemma D_anti (hpq : p ≠ q) (hx : x q ≤ x p) (hi : i ≠ p) :
-    Antitone (fun t => D (accum p q t) x i) := by
-  apply antitone_nat_of_succ_le
-  intro t
-  rw [D_succ]
-  exact add_le_of_nonpos_right ((heat_cone hpq t).cell x hx i hi)
-end
-
-/-! ## Convergence of the Green sums -/
-section
-variable {I : Type} [Fintype I] [DecidableEq I] [Nonempty I]
-variable {p q i a b : I} {x z : V I} {k : ℕ} {f g : Fn I}
 
 
 open Filter Topology
@@ -585,21 +431,7 @@ lemma potential_pos (hpq : p ≠ q) (hk : 0 < k) : 0 < potential p q (corner k p
   simp only [accum,sum_range_one,heat,src,mass_corner]
   simp [corner,hpq.symm, hk.ne]
 
-lemma potential_D (hpq : p ≠ q) (hx : x q ≤ x p) (hi : i ≠ p) (t : ℕ) :
-    D (potential p q) x i ≤ D (accum p q t) x i := by
-  have hl : Tendsto (fun j => D (accum p q j) x i) atTop (𝓝 (D (potential p q) x i)) := by
-    unfold D
-    apply (potential_lim hpq (inc x i)).sub
-    apply tend_avg; intro j; exact potential_lim hpq _
-  exact le_of_tendsto hl ((eventually_ge_atTop t).mono fun _ h => D_anti hpq hx hi h)
-lemma potential_strict (hpq : p ≠ q) (hx : x q ≤ x p) (hi : i ≠ p)
-    (hs : i = q ∨ x q < x p) : D (potential p q) x i < 0 := by
-  let t := mass x - x p
-  apply lt_of_le_of_lt (potential_D hpq hx hi (t+1))
-  rw [D_succ]
-  have h := D_anti hpq hx hi (Nat.zero_le t)
-  have hn : D (accum p q t) x i ≤ 0 := by simpa [D,accum,avg_const] using h
-  exact add_neg_of_nonpos_of_neg hn (heat_strict hpq hx hi hs)
+
 end
 
 /-! ## The Dirichlet problem and normalized corner differences -/
@@ -751,8 +583,8 @@ open Matrix
 def contrast (A : Matrix I I ℝ) (p q : I) (i : I) :=
   (A i p - A i q) - avg (fun j => A j p - A j q)
 
-def StableColumns (A : Matrix I I ℝ) (q : I) : Prop :=
-  (∀ i, ∑ j, A i j = 1) ∧ ∀ p, p ≠ q →
+def StableColumns (A : Matrix I I ℝ) (x : V I) : Prop :=
+  (∀ i, ∑ j, A i j = 1) ∧ ∀ p q, p ≠ q → x q ≤ x p →
     (∀ i, i ≠ p → contrast A p q i ≤ 0) ∧ contrast A p q q < 0
 
 def complexify (A : Matrix I I ℝ) : Matrix I I ℂ := Matrix.of fun i j => (A i j : ℂ)
@@ -763,7 +595,7 @@ lemma sum_contrast (A : Matrix I I ℝ) (p q : I) : ∑ i, contrast A p q i = 0 
   change ∑ i, (w i - avg w) = 0
   rw [sum_sub_distrib,sum_const,card_univ,nsmul_eq_mul,avg,mul_div_cancel₀ _ (cardPos (I := I)).ne',sub_self]
 
-lemma stable_left (h : StableColumns A q) (hv : v ≠ 0)
+lemma stable_left (h : StableColumns A x) (hv : v ≠ 0)
     (he : ∀ j, ∑ i, (A i j : ℂ) * v i = μ * v j) : 0 < μ.re := by
   by_cases hu : μ = 1
   · simp [hu]
@@ -775,13 +607,22 @@ lemma stable_left (h : StableColumns A q) (hv : v ≠ 0)
       simp_rw [← sum_mul, ← Complex.ofReal_sum,h.1]
       simp
     exact (mul_eq_zero.mp H).resolve_left (sub_ne_zero.mpr hu)
-  obtain ⟨p,_,hmax⟩ := exists_max_image univ (fun j => ‖v j - v q‖) univ_nonempty
+  -- Choose a diameter of the entries and orient it toward the nearer pole.
+  obtain ⟨⟨a,b⟩,_,hd⟩ := exists_max_image (univ : Finset (I × I))
+    (fun ij => ‖v ij.1 - v ij.2‖) univ_nonempty
+  have pair : ∃ p q, x q ≤ x p ∧ ∀ i j, ‖v i - v j‖ ≤ ‖v p - v q‖ := by
+    rcases le_total (x b) (x a) with hba|hab
+    · exact ⟨a,b,hba,fun i j => hd (i,j) (mem_univ _)⟩
+    · refine ⟨b,a,hab,fun i j => ?_⟩
+      rw [norm_sub_rev (v b) (v a)]
+      exact hd (i,j) (mem_univ _)
+  obtain ⟨p,q,horder,hmax⟩ := pair
   have hn : v p - v q ≠ 0 := by
     intro hn
     have e (i : I) : v i = v q := by
       apply sub_eq_zero.mp
       apply norm_le_zero_iff.mp
-      simpa [hn] using hmax i (mem_univ i)
+      simpa [hn] using hmax i q
     simp_rw [e] at hsum
     rw [sum_const,card_univ,nsmul_eq_mul] at hsum
     have hq := (mul_eq_zero.mp hsum).resolve_left
@@ -802,20 +643,20 @@ lemma stable_left (h : StableColumns A q) (hv : v ≠ 0)
   have hw (i : I) : (w i).re ≤ 1 := by
     refine (Complex.re_le_norm _).trans ?_
     unfold w; rw [norm_div]
-    exact (div_le_one (norm_pos_iff.mpr hn)).mpr (hmax _ (mem_univ _))
+    exact (div_le_one (norm_pos_iff.mpr hn)).mpr (hmax i q)
   have hl : ∑ i, d i < ∑ i, d i * (w i).re := by
     apply sum_lt_sum
     · intro i _
       by_cases hi : i = p
       · subst i; simp [w,hn]
-      · have hdi : d i ≤ 0 := (h.2 p hpq).1 i hi
+      · have hdi : d i ≤ 0 := (h.2 p q hpq horder).1 i hi
         nlinarith [hw i]
     · refine ⟨q,mem_univ _,?_⟩
-      simpa [w,d] using (h.2 p hpq).2
+      simpa [w,d] using (h.2 p q hpq horder).2
   rw [← hid,Complex.re_sum]
   simp only [Complex.mul_re,Complex.ofReal_re,Complex.ofReal_im,zero_mul,sub_zero]
   rw [h0] at hl; exact hl
-theorem stable_spectrum (h : StableColumns A q)
+theorem stable_spectrum (h : StableColumns A x)
     (he : (complexify A - μ • (1 : Matrix I I ℂ)).det = 0) : 0 < μ.re := by
   rw [← det_transpose, transpose_sub, transpose_smul,transpose_one] at he
   obtain ⟨v,hv,hl⟩ := Matrix.exists_mulVec_eq_zero_iff.mpr he
@@ -824,7 +665,7 @@ theorem stable_spectrum (h : StableColumns A q)
   intro j
   exact congrFun hl j
 
-theorem stable_eigenvalue (h : StableColumns A q)
+theorem stable_eigenvalue (h : StableColumns A x)
     (he : Module.End.HasEigenvalue (complexify A).toLin' μ) : 0 < μ.re := by
   apply stable_spectrum h
   obtain ⟨v,he',hv⟩ := he.exists_hasEigenvector
@@ -833,7 +674,7 @@ theorem stable_eigenvalue (h : StableColumns A q)
   rw [sub_mulVec,smul_mulVec,one_mulVec,sub_eq_zero]
   exact Module.End.mem_eigenspace_iff.mp he'
 
-lemma stable_det_shift (h : StableColumns A q) (r : ℝ) (hr : r ≤ 0) :
+lemma stable_det_shift (h : StableColumns A x) (r : ℝ) (hr : r ≤ 0) :
     (A - r • (1 : Matrix I I ℝ)).det ≠ 0 := by
   intro he
   have he' : (complexify A - (r : ℂ) • (1 : Matrix I I ℂ)).det = 0 := by
@@ -844,7 +685,7 @@ lemma stable_det_shift (h : StableColumns A q) (r : ℝ) (hr : r ≤ 0) :
     by_cases hij : i = j <;> simp [complexify,hij]
   exact (not_lt.mpr hr) (stable_spectrum h he')
 
-theorem stable_det (h : StableColumns A q) : 0 < A.det := by
+theorem stable_det (h : StableColumns A x) : 0 < A.det := by
   let B : ℝ → Matrix I I ℝ := fun t => (1-t) • A + t • (1 : Matrix I I ℝ)
   have hc : Continuous B := ((continuous_const.sub continuous_id).smul continuous_const).add
     (continuous_id.smul continuous_const)
@@ -923,13 +764,284 @@ lemma D_dipole (x : V I) (k : ℕ) (p q i : I) :
     D (dipole k p q) x i = (potential p q (corner k p))⁻¹ * D (potential p q) x i := by
   simp only [D,dipole,avg_mul,mul_sub]
 
+
+/-! ## The cell mean lemma, following v29
+The cell walk includes stationary steps. They cancel in the comparison.
+The unnormalised potential has unit source at p, giving strictness there.
+-/
+open Filter Topology
+
+lemma source_law (hpq : p ≠ q) (z : V I) :
+    potential p q z = walk (potential p q) z + src p q z := by
+  have hl := (potential_lim hpq z).comp (tendsto_add_atTop_nat 1)
+  simp only [Function.comp_def,accum_rec] at hl
+  apply tendsto_nhds_unique hl
+  apply Filter.Tendsto.add _ tendsto_const_nhds
+  unfold walk
+  apply tend_avg; intro a; apply tend_avg; intro b
+  exact potential_lim hpq _
+
+lemma neighbor_average (f : Fn I) (x : V I) (i : I) :
+    walk (fun y => f (inc y i)) x = walk f (inc x i) +
+      (if x i = 0 then D f x i else 0) / Fintype.card I := by
+  have h (a : I) :
+      avg (fun b => f (inc (move x a b) i)) =
+      stepFrom f a (inc x i) + (if a = i then (if x i = 0 then D f x i else 0) else 0) := by
+    by_cases ha : x a = 0
+    · rw [empty_step ha]
+      simp only [move_empty ha, avg_const]
+      by_cases e : a = i
+      · subst a; simp [ha]
+      · simp [e,Ne.symm e]
+    · simp only [stepFrom,move_inc ha]
+      by_cases e : a = i
+      · subst a; simp [ha]
+      · simp [e]
+  unfold walk
+  simp only [h,avg_add]
+  simp [stepFrom,avg]
+
+def groupD (f : Fn I) (x : V I) (J : Finset I) := ∑ i ∈ J, D f x i
+
+lemma walk_sum (J : Finset I) (u : I → Fn I) (x : V I) :
+    walk (fun y => ∑ i ∈ J, u i y) x = ∑ i ∈ J, walk (u i) x := by
+  induction J using Finset.induction_on with
+  | empty => simp [walk,avg_const]
+  | @insert i J hi ih =>
+    simp only [sum_insert hi, walk,avg_add] at ih ⊢
+    rw [ih]
+
+lemma compare_groups (f : Fn I) (x : V I) (J : Finset I) (hne : J.Nonempty)
+    (hp : p ∉ J)
+    (hin : ∀ i ∈ J, f (inc x i) ≤ walk (fun y => f (inc y i)) x)
+    (hout : ∀ i ∉ J, walk (fun y => f (inc y i)) x ≤ f (inc x i))
+    (hu : walk (fun y => groupD f y J) x ≤ groupD f x J) :
+    walk (fun y => groupD f y J) x = groupD f x J ∧
+    f (inc x p) ≤ walk (fun y => f (inc y p)) x := by
+  let m := fun y => avg (fun j => f (inc y j))
+  let w := fun i => walk (fun y => D f y i) x
+  have hw (i : I) : w i = walk (fun y => f (inc y i)) x - walk m x := by
+    simp only [w,D,walk,avg_sub,m]
+  have hz : ∑ i, w i = 0 := by
+    rw [← walk_sum univ (fun i y => D f y i) x]
+    simp [sum_D,walk,avg_const]
+  have hJ (K : Finset I) : walk (fun y => groupD f y K) x = ∑ i ∈ K, w i :=
+    walk_sum K (fun i y => D f y i) x
+  rw [hJ] at hu ⊢
+  change ∑ i ∈ J, w i ≤ ∑ i ∈ J, D f x i at hu
+  have hm : m x ≤ walk m x := by
+    by_contra! h
+    apply (not_lt_of_ge hu)
+    apply sum_lt_sum_of_nonempty hne
+    intro i hi
+    rw [hw]
+    change f (inc x i) - m x < _
+    linarith [hin i hi]
+  have hc (i : I) (hi : i ∈ Jᶜ) : w i ≤ D f x i := by
+    rw [hw]
+    exact sub_le_sub (hout i (mem_compl.mp hi)) hm
+  have e := sum_add_sum_compl J w
+  have d := sum_add_sum_compl J (D f x)
+  rw [hz] at e
+  rw [sum_D] at d
+  constructor
+  · unfold groupD
+    linarith [sum_le_sum hc]
+  · by_contra! h
+    have hs : ∑ i ∈ Jᶜ, w i < ∑ i ∈ Jᶜ, D f x i := by
+      apply sum_lt_sum hc
+      refine ⟨p,mem_compl.mpr hp,?_⟩
+      rw [hw]
+      change _ < f (inc x p) - m x
+      linarith
+    linarith
+
+
+def Allowed (p q : I) (x : V I) (J : Finset I) : Prop :=
+  x q ≤ x p ∧ J.Nonempty ∧ p ∉ J ∧ (x q = x p → J = {q})
+
+lemma maximize (p q : I) (f : Fn I) (z : V I) (K : Finset I) (h : Allowed p q z K) :
+    ∃ x J, Allowed p q x J ∧ groupD f z K ≤ groupD f x J ∧
+      ∀ y L, mass y = mass x → Allowed p q y L →
+      groupD f y L ≤ groupD f x J ∧ (groupD f y L = groupD f x J → y p ≤ x p) := by
+  classical
+  let S := {z' : V I // mass z' = mass z}
+  let toBox : S → I → Fin (mass z+1) :=
+    fun u j => ⟨u.val j, Nat.lt_succ_of_le ((le_mass u.val j).trans_eq u.property)⟩
+  have hinj : Function.Injective toBox := by
+    intro x y he
+    apply Subtype.ext; funext j
+    exact congrArg Fin.val (congrFun he j)
+  letI : Finite S := Finite.of_injective toBox hinj
+  letI : Fintype S := Fintype.ofFinite S
+  let T := (univ : Finset (S × Finset I)).filter fun u => Allowed p q u.1.val u.2
+  let F := fun u : S × Finset I => groupD f u.1.val u.2
+  have ht : (⟨z,rfl⟩,K) ∈ T := mem_filter.mpr ⟨mem_univ _,h⟩
+  obtain ⟨u,hu,hm⟩ := exists_max_image T F ⟨_,ht⟩
+  obtain ⟨v,hv,hd⟩ := exists_max_image (T.filter fun w => F w = F u)
+    (fun w => w.1.val p) ⟨u,mem_filter.mpr ⟨hu,rfl⟩⟩
+  obtain ⟨htv,he⟩ := mem_filter.mp hv
+  refine ⟨v.1.val,v.2,(mem_filter.mp htv).2,(hm _ ht).trans_eq he.symm,?_⟩
+  intro y L hy hl
+  let w : S × Finset I := (⟨y,hy.trans v.1.property⟩,L)
+  have hw : w ∈ T := mem_filter.mpr ⟨mem_univ _,hl⟩
+  exact ⟨(hm _ hw).trans_eq he.symm,fun e => hd w (mem_filter.mpr ⟨hw,e.trans he⟩)⟩
+
+lemma off_axis_zero (ho : OddPair p q f) (he : x q = x p) (hi : i ≠ p) (hj : i ≠ q) :
+    D f x i = 0 := by
+  have e := ho.D_flip x i
+  rw [flip_eq he.symm,Equiv.swap_apply_of_ne_of_ne hi hj] at e
+  linarith
+
+lemma group_negative (hpq : p ≠ q) (z : V I) (K : Finset I) (hk : Allowed p q z K) :
+    groupD (potential p q) z K < 0 := by
+  classical
+  let u := potential p q
+  have ho : OddPair p q u := potential_odd hpq
+  by_contra! h
+  obtain ⟨x,J,⟨hx,hne,hp,ht⟩,hz,hm⟩ := maximize p q u z K hk
+  let M := groupD u x J
+  have hM : 0 ≤ M := h.trans hz
+  -- Removing or inserting one index forces the signs needed for comparison.
+  have hs (i : I) (hi : i ∈ J) : 0 ≤ D u x i := by
+    by_cases hn : (J.erase i).Nonempty
+    · have he : x q ≠ x p := by
+        intro e
+        have ei : i = q := by simpa [ht e] using hi
+        simp [ht e,ei] at hn
+      have hh := (hm x (J.erase i) rfl ⟨hx,hn,by simp [hp],fun e => (he e).elim⟩).1
+      unfold groupD at hh
+      rw [sum_erase_eq_sub hi] at hh
+      linarith
+    · have he := not_nonempty_iff_eq_empty.mp hn
+      have hj : J = {i} := by rw [← insert_erase hi,he]; rfl
+      simpa [M,groupD,hj] using hM
+  have outside (i : I) (hi : i ∉ J) (hip : i ≠ p) : D u x i ≤ 0 := by
+    rcases hx.eq_or_lt with he|hl
+    · exact (off_axis_zero ho he hip (by intro e; exact hi (by simp [ht he,e]))).le
+    have hh := (hm x (insert i J) rfl
+      ⟨hx,insert_nonempty _ _,by simp [hp,Ne.symm hip],fun e => (hl.ne e).elim⟩).1
+    unfold groupD at hh
+    rw [sum_insert hi] at hh
+    linarith
+  -- A crossing from a strict inequality can only reach the reflected cell.
+  have bound (a b : I) : groupD u (move x a b) J ≤ M := by
+    let y := move x a b
+    have hy : mass y = mass x := mass_move _ _ _
+    by_cases hl : y q < y p
+    · exact (hm y J hy ⟨hl.le,hne,hp,fun e => (hl.ne e).elim⟩).1
+    have hq : D u y q ≤ M := by
+      rcases (le_of_not_gt hl).eq_or_lt with he|hr
+      · simpa [M,groupD] using (hm y {q} hy
+          ⟨he.symm.le,singleton_nonempty _,by simp [hpq],fun _ => rfl⟩).1
+      have hf : flip p q y q < flip p q y p := by simpa [flip] using hr
+      have hb := (hm (flip p q y) (univ.erase p) (by rw [mass_flip,hy])
+        ⟨hf.le,⟨q,by simp [hpq.symm]⟩,notMem_erase _ _,fun e => (hf.ne e).elim⟩).1
+      unfold groupD at hb
+      rw [sum_erase_eq_sub (mem_univ p),sum_D,ho.D_flip,Equiv.swap_apply_left,zero_sub,neg_neg] at hb
+      exact hb
+    have hn : ∑ i ∈ J.erase q, D u y i ≤ 0 := by
+      apply sum_nonpos
+      intro i hi
+      obtain ⟨hiq,hij⟩ := mem_erase.mp hi
+      have hip : i ≠ p := by rintro rfl; contradiction
+      rcases (le_of_not_gt hl).eq_or_lt with he|hr
+      · exact (off_axis_zero ho he.symm hip hiq).le
+      have hx' : x q < x p := hx.lt_of_ne (by intro e; simp [ht e,hiq] at hij)
+      have ey : y = flip p q x := (move_cross hx' (a:=a) (b:=b) hr).2.2
+      rw [ey,ho.D_flip,Equiv.swap_apply_of_ne_of_ne hip hiq]
+      exact neg_nonpos.mpr (hs i hij)
+    change ∑ i ∈ J, D u y i ≤ M
+    by_cases hj : q ∈ J
+    · rw [← sum_erase_add _ _ hj]
+      exact add_le_of_nonpos_of_le hn hq
+    · rw [erase_eq_of_notMem hj] at hn
+      exact hn.trans hM
+
+  -- Exclude the negative corner, including the zero-mass base case.
+  have nq : x q ≠ mass x := by
+    intro e
+    have ep := le_antisymm (le_mass x p) (e.symm.le.trans hx)
+    have eq := e.trans ep.symm
+    have htq := hs q (by simp [ht eq])
+    have hd := ho.D_flip x q
+    rw [flip_eq eq.symm,Equiv.swap_apply_right] at hd
+    have hc : inc x p = corner (mass (inc x p)) p :=
+      corner_of_eq (by simp [inc,ep,mass_inc])
+    have hpos : 0 < D u x p := by
+      rw [D,ho.mean_zero eq.symm,sub_zero,hc]
+      exact potential_pos hpq (by rw [mass_inc]; omega)
+    linarith
+  have law (i : I) : walk (fun y => u (inc y i)) x =
+      u (inc x i) - (if i = p ∧ x p = mass x then 1 else 0) +
+      (if x i = 0 then D u x i else 0) / Fintype.card I := by
+    have eq : inc x i q ≠ mass (inc x i) := by
+      rw [mass_inc]; unfold inc; have := le_mass x q; split <;> omega
+    have ep : inc x i p = mass (inc x i) ↔ i = p ∧ x p = mass x := by
+      rw [mass_inc]; unfold inc; have := le_mass x p
+      by_cases hi : i = p
+      · simp [hi]
+      · simp [hi,Ne.symm hi]; omega
+    have hw : u (inc x i) = walk u (inc x i) + src p q (inc x i) := source_law hpq _
+    rw [neighbor_average,eq_sub_of_add_eq hw.symm]
+    simp only [src,eq,ep,if_false,sub_zero]
+  have hin (i : I) (hi : i ∈ J) : u (inc x i) ≤ walk (fun y => u (inc y i)) x := by
+    have hip : i ≠ p := by rintro rfl; contradiction
+    rw [law,if_neg (fun e => hip e.1),sub_zero]
+    exact le_add_of_nonneg_right (div_nonneg (by split; exact hs i hi; exact le_rfl) cardPos.le)
+  have outD (i : I) (hi : i ∉ J) (he : x i = 0) : D u x i ≤ 0 := by
+    by_cases hip : i = p
+    · subst i
+      have eq : x q = x p := by omega
+      have hd := ho.D_flip x q
+      rw [flip_eq eq.symm,Equiv.swap_apply_right] at hd
+      linarith [hs q (by simp [ht eq])]
+    exact outside i hi hip
+  have hout (i : I) (hi : i ∉ J) : walk (fun y => u (inc y i)) x ≤ u (inc x i) := by
+    rw [law]
+    apply add_le_of_le_of_nonpos (sub_le_self _ (by split <;> norm_num))
+    apply div_nonpos_of_nonpos_of_nonneg _ cardPos.le
+    split
+    · exact outD i hi ‹_›
+    · exact le_rfl
+  have hb (a : I) : avg (fun b => groupD u (move x a b) J) ≤ M :=
+    (avg_le (bound a)).trans_eq (avg_const M)
+  obtain ⟨he,hcorner⟩ := compare_groups u x J hne hp hin hout
+    ((avg_le hb).trans_eq (avg_const M))
+  have hlt : x p < mass x := by
+    apply (le_mass x p).lt_of_ne
+    intro e
+    have hxp : x p ≠ 0 := by have := le_mass x q; omega
+    rw [law,if_pos ⟨rfl,e⟩,if_neg hxp,zero_div,add_zero] at hcorner
+    linarith
+  obtain ⟨a,hap,ha⟩ := exists_src hlt
+  -- Equality propagates to a closer cell, contradicting the tie-break.
+  have ea := eq_of_avg hb he.symm a
+  have eb := eq_of_avg (bound a) ea.symm p
+  have closer := move_to ha hap
+  have hq : move x a p q ≤ x q := by simp [move,ha,hpq.symm]
+  have hl : move x a p q < move x a p p := by omega
+  have := (hm _ J (mass_move x a p) ⟨hl.le,hne,hp,fun e => (hl.ne e).elim⟩).2 eb
+  omega
+
+lemma potential_strict (hpq : p ≠ q) (hx : x q ≤ x p) (hi : i ≠ p)
+    (hs : i = q ∨ x q < x p) : D (potential p q) x i < 0 := by
+  have ha : Allowed p q x {i} := by
+    refine ⟨hx,singleton_nonempty _,by simp [hi.symm],?_⟩
+    intro e
+    rw [hs.resolve_right (not_lt.mpr e.ge)]
+  simpa [groupD] using group_negative hpq x {i} ha
+
 theorem cell_mean (hk : 0 < k) (hpq : p ≠ q) (hx : x q ≤ x p) (hi : i ≠ p) :
     D (dipole k p q) x i ≤ 0 ∧
     (D (dipole k p q) x i < 0 ↔ i = q ∨ x q < x p) := by
   rw [D_dipole]
   have hpos := inv_pos.mpr (potential_pos hpq hk)
-  have hn := potential_D hpq hx hi 0
-  have hh : D (potential p q) x i ≤ 0 := by simpa [accum,D,avg_const] using hn
+  have hh : D (potential p q) x i ≤ 0 := by
+    by_cases h : i = q ∨ x q < x p
+    · exact (potential_strict hpq hx hi h).le
+    push Not at h
+    exact (off_axis_zero (potential_odd hpq) (le_antisymm hx h.2) hi h.1).le
   refine ⟨mul_nonpos_of_nonneg_of_nonpos hpos.le hh, ?_, fun h =>
     mul_neg_of_pos_of_neg hpos (potential_strict hpq hx hi h)⟩
   intro h
@@ -940,11 +1052,29 @@ theorem cell_mean (hk : 0 < k) (hpq : p ≠ q) (hx : x q ≤ x p) (hi : i ≠ p)
     rw [D,(potential_odd hpq).zero e,(potential_odd hpq).mean_zero he,sub_zero]
   simp [hd] at h
 
-theorem extension_stable (hx : mass x + 1 = k) : ∃ q, StableColumns (extension k x) q := by
-  obtain ⟨q,_,hmin⟩ := exists_min_image univ x univ_nonempty
-  refine ⟨q,extension_one hx,?_⟩
-  intro p hpq
-  have H := hmin p (mem_univ _)
+/-- Full sign and equality statement of the cell mean lemma in v29. -/
+theorem cell_mean_v29 (hk : 0 < k) (hpq : p ≠ q) (hx : x q ≤ x p) :
+    0 < D (dipole k p q) x p ∧ D (dipole k p q) x q < 0 ∧
+    ∀ i, i ≠ p → i ≠ q → D (dipole k p q) x i ≤ 0 ∧
+      (D (dipole k p q) x i = 0 ↔ x q = x p) := by
+  have hq := (cell_mean hk hpq hx hpq.symm).2.mpr (Or.inl rfl)
+  refine ⟨?_,hq,?_⟩
+  · have hn : ∑ j ∈ univ.erase p, D (dipole k p q) x j < 0 :=
+      sum_neg' (fun j hj => (cell_mean hk hpq hx (mem_erase.mp hj).1).1)
+        ⟨q,by simp [hpq.symm],hq⟩
+    rw [sum_erase_eq_sub (mem_univ p),sum_D] at hn
+    linarith
+  · intro j hj hjq
+    obtain ⟨hn,hs⟩ := cell_mean hk hpq hx hj
+    refine ⟨hn,?_,?_⟩
+    · intro he
+      exact hx.eq_or_lt.resolve_right (fun hl => (hs.mpr (Or.inr hl)).ne he)
+    · intro he
+      exact hn.eq_or_lt.resolve_right (fun hl => (not_lt.mpr he.ge) ((hs.mp hl).resolve_left hjq))
+
+theorem extension_stable (hx : mass x + 1 = k) : StableColumns (extension k x) x := by
+  refine ⟨extension_one hx,?_⟩
+  intro p q hpq H
   have hk : 0 < k := by omega
   simp only [contrast_dipole hx]
   exact ⟨fun i hi => (cell_mean hk hpq H hi).1,
@@ -964,11 +1094,11 @@ real part. The ordering identifies corner i with vertex x + e_i. -/
 theorem eigenvalue_pos (hx : mass x + 1 = k) {μ : ℂ}
     (he : Module.End.HasEigenvalue (complexify (extension k x)).toLin' μ) :
     0 < μ.re := by
-  obtain ⟨_,h⟩ := extension_stable hx
+  have h := extension_stable hx
   exact stable_eigenvalue h he
 
 theorem determinant_pos (hx : mass x + 1 = k) : 0 < (extension k x).det := by
-  obtain ⟨_,h⟩ := extension_stable hx
+  have h := extension_stable hx
   exact stable_det h
 
 theorem extension_bijective (hx : mass x + 1 = k) :
@@ -1076,7 +1206,9 @@ end
 #print axioms Gasket.extend_bd
 #print axioms Gasket.extend_harmonic
 #print axioms Gasket.unique
+#print axioms Gasket.group_negative
 #print axioms Gasket.cell_mean
+#print axioms Gasket.cell_mean_v29
 #print axioms Gasket.extension_apply
 #print axioms Gasket.eigenvalue_pos
 #print axioms Gasket.determinant_pos

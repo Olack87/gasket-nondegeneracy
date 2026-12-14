@@ -10,6 +10,12 @@ Hino describes the problem in [Section 5, immediately before Theorem 5.6](https:
 
 [The proof](GasketNondegeneracy.lean) identifies restriction of harmonic functions with matrix multiplication (`Gasket.extension_apply`), proves bijectivity (`Gasket.extension_bijective`) and treats arbitrary finite cell addresses (`Gasket.word_constant`). [Certificate.lean](Certificate.lean) checks the proof against the separate statement and checks its axioms.
 
+## Proof method (v29)
+
+The Green sums construct the harmonic dipole. To prove the cell mean lemma, `Gasket.group_negative` maximizes a sum of deviations over admissible cells and index sets, breaking ties in favor of the cell closest to the positive pole. Neighbor averaging and reflection force a closer cell to attain the same maximum, a contradiction. `Gasket.cell_mean_v29` gives all signs and equality cases.
+
+`Gasket.stable_left` chooses two entries of a complex left eigenvector at maximum distance and orders them by the cell coordinates. The cell mean inequalities then imply that the eigenvalue has positive real part.
+
 ## Verify
 
 With [Lean and Elan](https://lean-lang.org/install/) installed, run these commands from the repository root. Lean and Mathlib are pinned to v4.32.0.
